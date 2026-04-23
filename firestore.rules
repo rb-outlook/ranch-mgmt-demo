@@ -1,0 +1,118 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // ==========================================
+    // 0. GLOBAL SAFETY NET & PRIMITIVES
+    // ==========================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() { return request.auth != null; }
+    
+    // Helper to check for manager/owner status without recursion on user lookups.
+    // Guard against missing email claim (e.g. anonymous auth users) so rule
+    // evaluation doesn't error out and deny everything.
+    function isBootstrapAdmin() {
+      return isSignedIn()
+        && request.auth.token.email != null
+        && request.auth.token.email.lower() == 'richard@rbxvital.com';
+    }
+
+    function getRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+
+    function isManager() {
+      return isSignedIn() && (isBootstrapAdmin() || getRole() == 'manager');
+    }
+
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+
+    // ==========================================
+    // 1. USERS COLLECTION - NON-RECURSIVE
+    // ==========================================
+    match /users/{userId} {
+      // Basic read for self or bootstrap admin
+      allow get: if isSignedIn() && (request.auth.uid == userId || isBootstrapAdmin());
+      // List is needed for dashboard hand views
+      allow list: if isSignedIn();
+      
+      allow create: if isSignedIn() && request.auth.uid == userId;
+      allow update: if isSignedIn() && (request.auth.uid == userId || isBootstrapAdmin());
+    }
+
+    // ==========================================
+    // 2. STATIONS COLLECTION
+    // ==========================================
+    match /stations/{stationId} {
+      allow read: if isSignedIn();
+      allow create, update: if isManager();
+      allow delete: if isBootstrapAdmin();
+    }
+
+    // ==========================================
+    // 3. INSPECTIONS COLLECTION
+    // ==========================================
+    match /inspections/{inspectionId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn();
+      allow update, delete: if isManager();
+    }
+
+    // ==========================================
+    // 4. ISSUES COLLECTION
+    // ==========================================
+    match /issues/{issueId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn();
+      allow update: if isSignedIn();
+      allow delete: if isManager();
+    }
+
+    // ==========================================
+    // 5. ALERTS COLLECTION
+    // ==========================================
+    match /alerts/{alertId} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn();
+      allow delete: if isManager();
+    }
+
+    // ==========================================
+    // 6. ROUTES COLLECTION
+    // ==========================================
+    match /routes/{routeId} {
+      allow read: if isSignedIn();
+      allow create, update: if isManager();
+      allow update: if isSignedIn() && existing().ranchHandId == request.auth.uid;
+    }
+
+    // ==========================================
+    // 7. FREEZE EVENTS
+    // ==========================================
+    match /freezeEvents/{eventId} {
+      allow read: if isSignedIn();
+      allow create, update: if isManager();
+    }
+
+    // ==========================================
+    // 8. FREEZE CHECKS
+    // ==========================================
+    match /freezeChecks/{checkId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn();
+      allow update, delete: if isManager();
+    }
+
+    // ==========================================
+    // 9. CHECKLIST TEMPLATES
+    // ==========================================
+    match /checklistTemplates/{templateId} {
+      allow read: if isSignedIn();
+      allow write: if isManager();
+    }
+  }
+}

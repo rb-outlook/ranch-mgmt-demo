@@ -1,0 +1,6 @@
+{
+  "name": "Infinity Exotics Ops",
+  "description": "High-performance wildlife ranch management platform for Infinity Exotic Animals. Handling field inspections, inventory, and issue tracking.",
+  "requestFramePermissions": ["camera", "geolocation"],
+  "majorCapabilities": []
+}

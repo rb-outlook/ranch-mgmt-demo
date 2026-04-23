@@ -1,0 +1,182 @@
+{
+  "entities": {
+    "Ranch": {
+      "title": "Ranch",
+      "description": "A physical ranch property.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "zones": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["name"]
+    },
+    "Zone": {
+      "title": "Zone",
+      "description": "A zone or pasture within a ranch.",
+      "type": "object",
+      "properties": {
+        "ranchId": { "type": "string" },
+        "name": { "type": "string" },
+        "pasture": { "type": "string" }
+      },
+      "required": ["ranchId", "name"]
+    },
+    "Station": {
+      "title": "Station",
+      "description": "A ranch station such as a water trough or feeder.",
+      "type": "object",
+      "properties": {
+        "ranchId": { "type": "string" },
+        "zoneId": { "type": "string" },
+        "name": { "type": "string" },
+        "type": { "type": "string", "enum": ["Trough", "Feeder", "Gate", "Fence", "Other"] },
+        "qrCode": { "type": "string" },
+        "gpsLat": { "type": "number" },
+        "gpsLng": { "type": "number" },
+        "lastInspectedAt": { "type": "string", "format": "date-time" },
+        "lastInspectedBy": { "type": "string" },
+        "openIssueCount": { "type": "number" }
+      },
+      "required": ["ranchId", "zoneId", "name", "type"]
+    },
+    "ChecklistTemplate": {
+      "title": "ChecklistTemplate",
+      "description": "Definition of inspection items for a station type.",
+      "type": "object",
+      "properties": {
+        "stationType": { "type": "string" },
+        "items": { 
+          "type": "array", 
+          "items": { 
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "label": { "type": "string" },
+              "inputType": { "type": "string", "enum": ["boolean", "scale5", "photo", "text"] },
+              "required": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    },
+    "Route": {
+      "title": "Route",
+      "description": "Assigned daily route for a ranch hand.",
+      "type": "object",
+      "properties": {
+        "ranchHandId": { "type": "string" },
+        "date": { "type": "string", "format": "date" },
+        "ranchId": { "type": "string" },
+        "stationIds": { "type": "array", "items": { "type": "string" } },
+        "status": { "type": "string", "enum": ["pending", "in_progress", "complete"] }
+      }
+    },
+    "Inspection": {
+      "title": "Inspection",
+      "description": "A field inspection record.",
+      "type": "object",
+      "properties": {
+        "stationId": { "type": "string" },
+        "ranchHandId": { "type": "string" },
+        "ranchId": { "type": "string" },
+        "zoneId": { "type": "string" },
+        "startedAt": { "type": "string", "format": "date-time" },
+        "submittedAt": { "type": "string", "format": "date-time" },
+        "syncedAt": { "type": "string", "format": "date-time" },
+        "gpsLat": { "type": "number" },
+        "gpsLng": { "type": "number" },
+        "items": { "type": "array" },
+        "status": { "type": "string", "enum": ["complete", "attention_required"] },
+        "offlinePending": { "type": "boolean" }
+      }
+    },
+    "Issue": {
+      "title": "Issue",
+      "description": "An issue reported from the field.",
+      "type": "object",
+      "properties": {
+        "stationId": { "type": "string" },
+        "ranchId": { "type": "string" },
+        "zoneId": { "type": "string" },
+        "ranchHandId": { "type": "string" },
+        "category": { "type": "string", "enum": ["Water", "Feeder", "Fence", "Equipment", "Animal", "Safety"] },
+        "severity": { "type": "string", "enum": ["Low", "Medium", "High", "Critical"] },
+        "description": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "gpsLat": { "type": "number" },
+        "gpsLng": { "type": "number" },
+        "reportedAt": { "type": "string", "format": "date-time" },
+        "status": { "type": "string", "enum": ["open", "assigned", "resolved"] }
+      }
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User account details and roles.",
+      "type": "object",
+      "properties": {
+        "displayName": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "role": { "type": "string", "enum": ["hand", "manager", "owner"] },
+        "ranchId": { "type": "string" }
+      },
+      "required": ["email", "role"]
+    },
+    "Alert": {
+       "title": "Alert",
+       "description": "System generated alerts.",
+       "type": "object",
+       "properties": {
+         "type": { "type": "string", "enum": ["critical_issue", "low_feed", "missed_check", "freeze_event"] },
+         "ranchId": { "type": "string" },
+         "stationId": { "type": "string" },
+         "triggeredAt": { "type": "string", "format": "date-time" },
+         "message": { "type": "string" },
+         "read": { "type": "boolean" }
+       }
+    },
+    "FreezeEvent": {
+      "title": "FreezeEvent",
+      "description": "An emergency freeze event declaration.",
+      "type": "object",
+      "properties": {
+        "status": { "type": "string", "enum": ["active", "resolved"] },
+        "declaredAt": { "type": "string", "format": "date-time" },
+        "declaredBy": { "type": "string" },
+        "resolvedAt": { "type": "string", "format": "date-time" },
+        "resolvedBy": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" }
+      }
+    },
+    "FreezeCheck": {
+      "title": "FreezeCheck",
+      "description": "Checklist record for a freeze event.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string" },
+        "stationId": { "type": "string" },
+        "ranchId": { "type": "string" },
+        "staffId": { "type": "string" },
+        "staffName": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "waterFlowing": { "type": "boolean" },
+        "icePresent": { "type": "boolean" },
+        "actionTaken": { "type": "string" },
+        "photoUrl": { "type": "string" }
+      }
+    }
+  },
+  "firestore": {
+    "ranches": { "schema": "Ranch", "description": "Ranch properties." },
+    "zones": { "schema": "Zone", "description": "Pastures and zones." },
+    "stations": { "schema": "Station", "description": "Ranch infrastructure units." },
+    "checklistTemplates": { "schema": "ChecklistTemplate", "description": "Inspection definitions." },
+    "routes": { "schema": "Route", "description": "Daily route assignments." },
+    "inspections": { "schema": "Inspection", "description": "Inspection records." },
+    "issues": { "schema": "Issue", "description": "Field reports." },
+    "userProfiles": { "schema": "UserProfile", "description": "System users." },
+    "alerts": { "schema": "Alert", "description": "Operational alerts." },
+    "freezeEvents": { "schema": "FreezeEvent", "description": "Active and past emergency freeze events." },
+    "freezeChecks": { "schema": "FreezeCheck", "description": "Water asset checks during freeze events." }
+  }
+}
