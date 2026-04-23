@@ -3,7 +3,20 @@ import { Html5QrcodeScanner } from 'html5-qrcode';
 import { useNavigate } from 'react-router-dom';
 import { X, Camera } from 'lucide-react';
 
-export function ScanStation({ onClose }: { onClose: () => void }) {
+interface ScanStationProps {
+  onClose: () => void;
+  /**
+   * Optional handler for a successful scan. Receives the raw decoded string
+   * (typically a station ID). When provided, the scanner does NOT navigate;
+   * the caller is responsible for resolving / routing.
+   */
+  onScanResult?: (decodedText: string) => void;
+  /** Override the header text and subtitle for alternate flows like incident reporting. */
+  title?: string;
+  subtitle?: string;
+}
+
+export function ScanStation({ onClose, onScanResult, title, subtitle }: ScanStationProps) {
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
 
@@ -15,10 +28,13 @@ export function ScanStation({ onClose }: { onClose: () => void }) {
     );
 
     const onScanSuccess = (decodedText: string) => {
-      // Assuming QR code contains the station ID directly
-      scanner.clear();
+      scanner.clear().catch(() => {});
       onClose();
-      navigate(`/inspect/${decodedText}`);
+      if (onScanResult) {
+        onScanResult(decodedText);
+      } else {
+        navigate(`/inspect/${decodedText}`);
+      }
     };
 
     const onScanFailure = (err: any) => {
@@ -47,8 +63,8 @@ export function ScanStation({ onClose }: { onClose: () => void }) {
           <div className="bg-ranch-field/20 w-16 h-16 rounded-3xl flex items-center justify-center mx-auto mb-4">
              <Camera className="text-ranch-field" size={32} />
           </div>
-          <h2 className="text-2xl font-serif text-white tracking-tight">Synchronize Station</h2>
-          <p className="text-ranch-sage text-xs uppercase font-black tracking-widest">Position QR code within the frame</p>
+          <h2 className="text-2xl font-serif text-white tracking-tight">{title ?? 'Synchronize Station'}</h2>
+          <p className="text-ranch-sage text-xs uppercase font-black tracking-widest">{subtitle ?? 'Position QR code within the frame'}</p>
         </div>
 
         <div className="overflow-hidden rounded-[2.5rem] border-4 border-ranch-field shadow-[0_0_50px_rgba(249,71,5,0.3)] bg-ranch-sidebar">

@@ -4,16 +4,42 @@ import { addDoc, collection, getDocs } from 'firebase/firestore';
 import { db, auth } from '../lib/firebase';
 import { enqueue as enqueuePhoto } from '../lib/offlineOutbox';
 import { tryDrain } from '../lib/syncService';
-import { MapPin, AlertTriangle, Camera, Loader2 } from 'lucide-react';
+import { MapPin, AlertTriangle, Camera, Loader2, QrCode, CheckCircle2 } from 'lucide-react';
 import { cn } from '../lib/utils';
-import { Issue } from '../types';
+import { Issue, Station } from '../types';
+import { ScanStation } from './ScanStation';
+
+/**
+ * Map a station's physical type to the most likely issue category.
+ * Used when a ranch hand scans a station's barcode from the Incident Desk — we
+ * pre-select the category that matches the equipment they're standing at so
+ * the report is one tap faster to file.
+ */
+function stationTypeToCategory(type?: Station['type']): Issue['category'] {
+  switch (type) {
+    case 'Trough':
+      return 'Water';
+    case 'Feeder':
+      return 'Feeder';
+    case 'Gate':
+    case 'Fence':
+      return 'Fence';
+    default:
+      return 'Equipment';
+  }
+}
+
+type MiniStation = { id: string; name: string; ranchId: string; type?: Station['type']; qrCode?: string };
 
 export function IssueReport({ preselectedStationId }: { preselectedStationId?: string }) {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
   const [coords, setCoords] = useState<{ lat: number, lng: number } | null>(null);
-  
-  const [stations, setStations] = useState<{id: string, name: string, ranchId: string}[]>([]);
+
+  const [stations, setStations] = useState<MiniStation[]>([]);
+  const [scanOpen, setScanOpen] = useState(false);
+  const [scanError, setScanError] = useState<string | null>(null);
+  const [justScanned, setJustScanned] = useState<string | null>(null);
   const [formData, setFormData] = useState({
     stationId: preselectedStationId || '',
     category: 'Water' as Issue['category'],
@@ -32,14 +58,52 @@ export function IssueReport({ preselectedStationId }: { preselectedStationId?: s
 
     const fetchStations = async () => {
       const snap = await getDocs(collection(db, 'stations'));
-      setStations(snap.docs.map(doc => ({ 
-        id: doc.id, 
+      setStations(snap.docs.map(doc => ({
+        id: doc.id,
         name: doc.data().name,
-        ranchId: doc.data().ranchId
+        ranchId: doc.data().ranchId,
+        type: doc.data().type,
+        qrCode: doc.data().qrCode,
       })));
     };
     fetchStations();
   }, []);
+
+  /**
+   * Resolve a scanned string against the station list. Accepts: Firestore doc
+   * id, the `qrCode` field, or the station `name` (case-insensitive). This is
+   * forgiving so the same sticker format used for inspections also works for
+   * incident reporting without re-printing tags.
+   */
+  const resolveScannedStation = (decoded: string): MiniStation | null => {
+    const needle = decoded.trim();
+    if (!needle) return null;
+    const byId = stations.find(s => s.id === needle);
+    if (byId) return byId;
+    const byQr = stations.find(s => s.qrCode && s.qrCode === needle);
+    if (byQr) return byQr;
+    const lowered = needle.toLowerCase();
+    const byName = stations.find(s => s.name.toLowerCase() === lowered);
+    return byName ?? null;
+  };
+
+  const handleScanResult = (decoded: string) => {
+    const match = resolveScannedStation(decoded);
+    if (!match) {
+      setScanError(`No station matched "${decoded}". Check the barcode or pick from the list.`);
+      setJustScanned(null);
+      return;
+    }
+    setScanError(null);
+    setJustScanned(match.name);
+    setFormData(prev => ({
+      ...prev,
+      stationId: match.id,
+      category: stationTypeToCategory(match.type),
+    }));
+    // Auto-clear the success toast so it doesn't linger on the form.
+    setTimeout(() => setJustScanned(null), 4000);
+  };
 
   const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
@@ -138,6 +202,48 @@ export function IssueReport({ preselectedStationId }: { preselectedStationId?: s
           </div>
         </div>
       </div>
+
+      <button
+        type="button"
+        onClick={() => { setScanError(null); setScanOpen(true); }}
+        className="w-full bg-ranch-field/10 hover:bg-ranch-field/15 border-2 border-dashed border-ranch-field/50 rounded-2xl p-5 flex items-center gap-4 transition-all group"
+      >
+        <div className="bg-ranch-field/20 p-3 rounded-xl border border-ranch-field/40">
+          <QrCode className="text-ranch-field group-hover:scale-110 transition-transform" size={24} />
+        </div>
+        <div className="flex-1 text-left">
+          <p className="text-[10px] font-black uppercase tracking-[0.2em] text-ranch-field">Fast Path</p>
+          <p className="text-base font-bold text-ranch-beige">Scan Station Barcode</p>
+          <p className="text-xs text-ranch-sage mt-0.5">
+            Pre-fills the station and issue category from the asset tag.
+          </p>
+        </div>
+      </button>
+
+      {justScanned && (
+        <div className="flex items-center gap-3 bg-green-950/30 border border-green-900/40 rounded-xl px-4 py-3">
+          <CheckCircle2 className="text-green-400 shrink-0" size={18} />
+          <p className="text-xs text-green-200">
+            Locked onto <span className="font-black">{justScanned}</span> — category auto-selected.
+          </p>
+        </div>
+      )}
+
+      {scanError && (
+        <div className="flex items-center gap-3 bg-red-950/30 border border-red-900/40 rounded-xl px-4 py-3">
+          <AlertTriangle className="text-red-400 shrink-0" size={18} />
+          <p className="text-xs text-red-200">{scanError}</p>
+        </div>
+      )}
+
+      {scanOpen && (
+        <ScanStation
+          title="Scan for Incident Report"
+          subtitle="Align the station's barcode inside the frame"
+          onClose={() => setScanOpen(false)}
+          onScanResult={handleScanResult}
+        />
+      )}
 
       <form onSubmit={handleSubmit} className="card space-y-8 shadow-2xl">
         <div className="space-y-4">
