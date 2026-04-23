@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { doc, getDoc, collection, addDoc, updateDoc, query, where, getDocs } from 'firebase/firestore';
-import { db, auth, storage } from '../lib/firebase';
-import { Station, Inspection, ChecklistTemplate, ChecklistItem } from '../types';
+import { db, auth } from '../lib/firebase';
+import { enqueue as enqueuePhoto } from '../lib/offlineOutbox';
+import { tryDrain } from '../lib/syncService';
+import { Station, Inspection, ChecklistTemplate } from '../types';
 import { motion, AnimatePresence } from 'motion/react';
-import { Camera, Check, AlertTriangle, ArrowLeft, Loader2, Info, Image as ImageIcon } from 'lucide-react';
-import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { Camera, Check, AlertTriangle, ArrowLeft, Loader2, Info } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { IssueReport } from './IssueReport';
 
@@ -86,22 +87,20 @@ export function InspectionFlow() {
     try {
       const submittedAt = new Date().toISOString();
       const itemResults: any[] = [];
+      const photoEnqueues: { itemIndex: number; file: File }[] = [];
 
-      for (const item of template.items) {
-        let photoUrl = '';
-        if (item.inputType === 'photo' && photos[item.id]) {
-          const file = photos[item.id];
-          const storageRef = ref(storage, `inspections/${station.id}/${auth.currentUser.uid}/${Date.now()}_${item.id}.jpg`);
-          const uploadResult = await uploadBytes(storageRef, file);
-          photoUrl = await getDownloadURL(uploadResult.ref);
+      template.items.forEach((item, idx) => {
+        const hasPhoto = item.inputType === 'photo' && photos[item.id];
+        if (hasPhoto) {
+          photoEnqueues.push({ itemIndex: idx, file: photos[item.id] });
         }
-
         itemResults.push({
           templateItemId: item.id,
-          value: answers[item.id] || null,
-          photoUrl
+          value: answers[item.id] ?? null,
+          photoUrl: '',
+          photoPending: !!hasPhoto,
         });
-      }
+      });
 
       const inspectionData: Partial<Inspection> = {
         stationId: station.id,
@@ -116,13 +115,30 @@ export function InspectionFlow() {
         status: 'complete',
       };
 
-      await addDoc(collection(db, 'inspections'), inspectionData);
+      // Firestore writes queue locally if offline — no await-on-network blocking.
+      const inspectionDoc = await addDoc(collection(db, 'inspections'), inspectionData);
 
-      // Update station last inspection
-      await updateDoc(doc(db, 'stations', station.id), {
+      // Best-effort station update; will queue offline too.
+      updateDoc(doc(db, 'stations', station.id), {
         lastInspectedAt: submittedAt,
-        lastInspectedBy: auth.currentUser.uid
-      });
+        lastInspectedBy: auth.currentUser.uid,
+      }).catch((err) => console.warn('Station last-inspected update failed:', err));
+
+      // Enqueue each checklist photo for background upload; targetField uses the
+      // item index so syncService can patch the right array element on completion.
+      for (const p of photoEnqueues) {
+        await enqueuePhoto({
+          blob: p.file,
+          filename: p.file.name || `item_${p.itemIndex}.jpg`,
+          contentType: p.file.type || 'image/jpeg',
+          targetCollection: 'inspections',
+          targetDocId: inspectionDoc.id,
+          targetField: `items.${p.itemIndex}.photoUrl`,
+        });
+      }
+      if (photoEnqueues.length > 0) {
+        tryDrain().catch(() => {});
+      }
 
       navigate('/');
     } catch (err) {

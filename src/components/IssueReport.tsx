@@ -1,10 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { addDoc, collection, serverTimestamp, getDocs } from 'firebase/firestore';
-import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
-import { db, storage, auth } from '../lib/firebase';
-import { MapPin, AlertTriangle, Camera, Upload, Check, Loader2 } from 'lucide-react';
-import { motion } from 'motion/react';
+import { addDoc, collection, getDocs } from 'firebase/firestore';
+import { db, auth } from '../lib/firebase';
+import { enqueue as enqueuePhoto } from '../lib/offlineOutbox';
+import { tryDrain } from '../lib/syncService';
+import { MapPin, AlertTriangle, Camera, Loader2 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { Issue } from '../types';
 
@@ -64,15 +64,8 @@ export function IssueReport({ preselectedStationId }: { preselectedStationId?: s
     setLoading(true);
 
     try {
-      let photoUrl = '';
-      if (formData.photo) {
-        const storageRef = ref(storage, `issues/${Date.now()}_${formData.photo.name}`);
-        const uploadResult = await uploadBytes(storageRef, formData.photo);
-        photoUrl = await getDownloadURL(uploadResult.ref);
-      }
-
       const selectedStation = stations.find(s => s.id === formData.stationId);
-      
+
       const issueData: any = {
         stationId: formData.stationId,
         ranchId: selectedStation?.ranchId || 'Meridian',
@@ -80,17 +73,20 @@ export function IssueReport({ preselectedStationId }: { preselectedStationId?: s
         category: formData.category,
         severity: formData.severity,
         description: formData.description,
-        photoUrl,
+        photoUrl: '',
+        photoPending: !!formData.photo,
         gpsLat: coords?.lat || 0,
         gpsLng: coords?.lng || 0,
         status: 'open',
         reportedAt: new Date().toISOString(),
       };
 
-      const issueDoc = await addDoc(collection(db, 'issues'), issueData);
+      // addDoc works offline — Firestore queues the write locally and syncs later.
+      const issueDocPromise = addDoc(collection(db, 'issues'), issueData);
 
+      let criticalAlertPromise: Promise<any> | null = null;
       if (formData.severity === 'Critical') {
-        await addDoc(collection(db, 'alerts'), {
+        criticalAlertPromise = addDoc(collection(db, 'alerts'), {
           type: 'critical-issue',
           stationId: formData.stationId,
           ranchId: selectedStation?.ranchId || 'Meridian',
@@ -98,8 +94,25 @@ export function IssueReport({ preselectedStationId }: { preselectedStationId?: s
           message: `CRITICAL ALERT: ${formData.category} failure at ${selectedStation?.name || 'Unknown Unit'}`,
           severity: 'high',
           read: false,
-          relatedId: issueDoc.id
         });
+      }
+
+      const issueDoc = await issueDocPromise;
+      if (criticalAlertPromise) await criticalAlertPromise;
+
+      // Enqueue the photo for background upload. This works offline — the blob
+      // is stored in IndexedDB and syncService uploads it when connectivity returns.
+      if (formData.photo) {
+        await enqueuePhoto({
+          blob: formData.photo,
+          filename: formData.photo.name || 'issue.jpg',
+          contentType: formData.photo.type || 'image/jpeg',
+          targetCollection: 'issues',
+          targetDocId: issueDoc.id,
+          targetField: 'photoUrl',
+        });
+        // Fire-and-forget drain attempt in case we're online right now.
+        tryDrain().catch(() => {});
       }
 
       navigate('/');

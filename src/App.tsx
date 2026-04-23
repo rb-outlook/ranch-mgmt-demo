@@ -20,10 +20,18 @@ import { OwnerDashboard } from './components/OwnerDashboard';
 import { MaintenanceAnalytics } from './components/MaintenanceAnalytics';
 import { WeeklyReportView } from './components/WeeklyReportView';
 import { seedDemoData } from './lib/seed';
+import { startSyncService } from './lib/syncService';
+import { InstallPrompt } from './components/InstallPrompt';
 
 function AppContent() {
   const { user, profile, loading } = useAuth();
-  
+
+  useEffect(() => {
+    // Start the offline-photo sync service once on app mount. Wires online-event
+    // listeners, kicks an initial drain attempt, and polls lightly for backoff.
+    startSyncService();
+  }, []);
+
   useEffect(() => {
     if (profile?.id) {
       seedDemoData(profile.id);
@@ -66,12 +74,21 @@ function AppContent() {
   );
 }
 
+function AppShell() {
+  return (
+    <>
+      <AppContent />
+      <InstallPrompt />
+    </>
+  );
+}
+
 export default function App() {
   return (
     <ThemeProvider>
       <AuthProvider>
         <BrowserRouter>
-          <AppContent />
+          <AppShell />
         </BrowserRouter>
       </AuthProvider>
     </ThemeProvider>

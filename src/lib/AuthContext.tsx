@@ -1,18 +1,19 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { 
-  onAuthStateChanged, 
+import {
+  onAuthStateChanged,
   signInAnonymously,
   signOut,
   User
 } from 'firebase/auth';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
-import { auth, db } from './firebase';
-import { UserProfile, UserRole } from '../types';
+import { auth, db, prefetchReferenceData } from './firebase';
+import { UserProfile } from '../types';
 
 interface AuthContextType {
   user: User | null;
   profile: UserProfile | null;
   loading: boolean;
+  loginError: string | null;
   login: () => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -23,6 +24,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loginError, setLoginError] = useState<string | null>(null);
 
   useEffect(() => {
     return onAuthStateChanged(auth, async (u) => {
@@ -63,6 +65,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             }
             setProfile(newProfile);
           }
+
+          // Warm the Firestore cache so stations + templates are available offline.
+          prefetchReferenceData().catch(() => {});
+          setLoginError(null);
         } else {
           setProfile(null);
         }
@@ -73,7 +79,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const login = async () => {
-    await signInAnonymously(auth);
+    setLoginError(null);
+    // Anonymous sign-in requires a round-trip to Firebase Auth. If the device
+    // is fully offline on first launch, we give a clear message instead of
+    // hanging on a spinner.
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setLoginError(
+        'No connection detected. Please come online once to activate this device, then try again.'
+      );
+      return;
+    }
+    try {
+      await signInAnonymously(auth);
+    } catch (err: any) {
+      const msg = err?.message || 'Sign-in failed. Please try again.';
+      setLoginError(msg);
+      throw err;
+    }
   };
 
   const logout = async () => {
@@ -81,7 +103,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, profile, loading, login, logout }}>
+    <AuthContext.Provider value={{ user, profile, loading, loginError, login, logout }}>
       {children}
     </AuthContext.Provider>
   );

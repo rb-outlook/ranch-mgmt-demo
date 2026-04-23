@@ -5,6 +5,7 @@ import { Home, ClipboardList, AlertCircle, LogOut, ShieldCheck, TrendingUp, File
 import { cn } from '../lib/utils';
 import { OfflineBanner } from './OfflineBanner';
 import { FreezeEventBanner } from './FreezeEventBanner';
+import { SyncStatusBadge } from './SyncStatusBadge';
 import logoLight from '../assets/infinity-exotics-logo.png';
 import logoDark from '../assets/infinity-exotics-logo-dark-text.png';
 import { ThemeToggle } from './ThemeToggle';
@@ -80,6 +81,9 @@ export function Layout() {
               <p className="text-sm font-bold text-ranch-beige truncate">{profile?.displayName}</p>
             </div>
           </div>
+          <div className="mb-4 flex justify-start">
+            <SyncStatusBadge />
+          </div>
           <div className="flex items-center gap-2">
             <button 
               onClick={handleLogout}
@@ -106,7 +110,8 @@ export function Layout() {
               />
             </Link>
             
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2">
+              <SyncStatusBadge compact />
               <div className="text-right">
                  <p className="text-[8px] font-black uppercase text-ranch-field leading-none">{profile?.role}</p>
                  <p className="text-[10px] font-bold text-ranch-beige truncate max-w-[100px]">{profile?.displayName}</p>

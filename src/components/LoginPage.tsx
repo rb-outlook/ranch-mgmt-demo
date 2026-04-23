@@ -8,7 +8,7 @@ import logoDark from '../assets/infinity-exotics-logo-dark-text.png';
 import { ThemeToggle } from './ThemeToggle';
 
 export function LoginPage() {
-  const { login } = useAuth();
+  const { login, loginError } = useAuth();
   const { theme } = useTheme();
   const logoUrl = theme === 'light' ? logoDark : logoLight;
 
@@ -53,7 +53,16 @@ export function LoginPage() {
             <LogIn className="group-hover:translate-x-1 transition-transform" />
             Enter Operations
           </button>
-          
+
+          {loginError && (
+            <div className="bg-red-950/40 border border-red-900/50 rounded-2xl p-4 text-left">
+              <p className="text-[10px] font-black uppercase tracking-widest text-red-400 mb-1">
+                Sign-in unavailable
+              </p>
+              <p className="text-xs text-red-200/90 leading-relaxed">{loginError}</p>
+            </div>
+          )}
+
           <div className="bg-ranch-dark/50 p-5 rounded-2xl border border-ranch-line">
             <p className="text-[10px] font-black text-ranch-field uppercase tracking-widest mb-2">Access Level: MANAGER</p>
             <p className="text-xs text-ranch-sage leading-relaxed font-medium">
